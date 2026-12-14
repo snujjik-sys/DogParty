@@ -1,298 +1,557 @@
-'use strict';
+﻿'use strict';
 
-const screens = [...document.querySelectorAll('[data-screen]')];
-const questions = [
-  { title: '어떤 성격의 친구를 원하나요?', options: [
-    { label: '자립적이고 충성심이 높은 친구', icon: '🧭' },
-    { label: '살갑고 애교가 많은 친구', icon: '💛' },
-    { label: '호기심 많고 활발한 친구', icon: '🎈' }
-  ] },
-  { title: '어떤 크기의 강아지가 좋아요?', options: [
-    { label: '품에 쏙 안기는 소형견', icon: '🐾' },
-    { label: '든든하고 멋진 대형견', icon: '🐕' },
-    { label: '중간 크기의 균형 잡힌 친구', icon: '🌿' }
-  ] },
-  { title: '함께 어떤 시간을 보내고 싶나요?', options: [
-    { label: '집에서 조용히 쉬기', icon: '🛋️' },
-    { label: '밖에서 신나게 뛰놀기', icon: '🌳' },
-    { label: '매일 새로운 곳 탐험하기', icon: '🗺️' }
-  ] }
-];
-const dogs = [
-  { name: '이탈리안 그레이하운드', image: 'images/tmpDog.png', description: '보호자에게 무척 충실하고 스킨십을 좋아해 곁에 붙어 있으려는 친구예요. 짖음이 적고 깔끔한 편이라 실내에서 함께 지내기 좋아요.' },
-  { name: '시바견', image: 'images/images2.jpg', description: '씩씩하고 독립적인 매력이 있는 친구예요. 자기만의 시간을 즐기면서도 가족과의 유대감을 소중히 여겨요.' },
-  { name: '골든 리트리버', image: 'images/images3.jpg', description: '다정하고 사람을 좋아하는 밝은 친구예요. 함께 산책하고 놀며 교감하는 시간을 즐겨요.' }
-];
-const activities = {
-  bath: ['🛁', '목욕 시간', '보송보송 목욕시키기 화면은 준비 중이에요. 곧 함께 씻고 말리는 시간을 만들어볼게요!'],
-  food: ['🥣', '맛있는 식사', '밥 주기 화면은 준비 중이에요. 강아지가 좋아하는 메뉴를 고를 수 있도록 준비하고 있어요.'],
-  walk: ['🦮', '산책 시간', '산책 화면은 준비 중이에요. 함께 걸을 산책길을 조금만 기다려주세요.'],
-  agility: ['🏅', '어질리티 대회', '대회 화면은 준비 중이에요. 신나는 장애물 코스를 곧 만나볼 수 있어요!'],
-  play: ['🎾', '같이 놀기', '장난감을 고르고 함께 노는 화면은 준비 중이에요.'],
-  rest: ['💤', '낮잠 시간', '포근하게 쉬는 화면은 준비 중이에요.']
+const byId = (id) => document.getElementById(id);
+const screens = {
+  welcome: byId('welcome'),
+  quiz: byId('quiz'),
+  result: byId('result'),
+  naming: byId('naming'),
+  home: byId('home'),
+  activity: byId('activity'),
+  summary: byId('summary')
 };
+
+const quizForm = byId('quiz-form');
+const brandLink = byId('brand-link');
+const optionList = byId('options');
+const optionTemplate = byId('option-template');
+const quizTitle = byId('quiz-title');
+const nextButton = byId('next');
+const nameForm = byId('name-form');
+const dogNameInput = byId('dog-name');
+const conditionUpdate = byId('condition-update');
+const dogTreatmentDialog = byId('dog-treatment-dialog');
+const homeConfirmDialog = byId('home-confirm-dialog');
+const homeConfirmButton = byId('home-confirm-action');
+const homeRoom = byId('home-room');
+const roomDog = byId('room-dog');
+const roomDogArt = byId('room-dog-art');
+const roomDogAtlas = byId('room-dog-atlas');
+const roomDogRestingAtlas = byId('room-dog-resting-atlas');
+const roomBall = byId('room-ball');
+const roomBallHint = byId('room-ball-hint');
+const homeActivityButtons = [...document.querySelectorAll('#activity-list [data-activity]')];
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+const initialDogCondition = { fullness: 64, cleanliness: 78, mood: 66 };
+const dogTreatmentCost = 50_000;
+const initialDogSupplyStock = { walk: 1, bath: 1, feed: 1 };
+const dogConditionStepMs = 4_000;
+const dogCareBySize = {
+  small: { mealPacks: 1, fullnessDecay: 6 },
+  medium: { mealPacks: 2, fullnessDecay: 7 },
+  large: { mealPacks: 3, fullnessDecay: 8 }
+};
+const dogActivities = {
+  walk: {
+    label: '간식',
+    effects: ({ exercise }) => ({ fullness: -20, cleanliness: -30, mood: exercise === 2 ? 34 : 26 }),
+    purchase: { name: '산책 간식', cost: 1000, effects: { mood: 8 } },
+    restriction: ({ fullness }) => isDogHungry(fullness) ? '밥을 먼저 주세요' : ''
+  },
+  bath: {
+    label: '샴푸',
+    effects: () => ({ cleanliness: 100 }),
+    purchase: { name: '샴푸', cost: 2000, effects: { mood: 10 } },
+    restriction: ({ cleanliness }) => cleanliness >= 95 ? '이미 깨끗해요' : ''
+  },
+  feed: {
+    label: '사료',
+    effects: () => ({ fullness: 100 }),
+    purchase: { name: '사료', cost: 3000, effects: { mood: 12 } },
+    restriction: ({ fullness }) => fullness >= 95 ? '이미 배불러요' : ''
+  },
+  play: {
+    label: '공 놀이',
+    effects: ({ temperament }, condition) => {
+      if (isDogHungryOrSick(condition)) return {};
+      return { fullness: -10, cleanliness: -3, mood: temperament === 'playful' ? 21 : 15 };
+    }
+  }
+};
+const dogMoneyFormat = new Intl.NumberFormat('ko-KR', { useGrouping: false });
+const homeActions = {
+  finish: {
+    title: '플레이를 종료할까요?',
+    description: '종료하면 함께한 기록을 볼 수 있어요.',
+    buttonLabel: '종료하기',
+    run: finishDogSession
+  },
+  restart: {
+    title: '첫 화면으로 돌아갈까요?',
+    description: '돌아가면 지금까지의 플레이 기록이 사라져요.',
+    buttonLabel: '첫 화면으로',
+    run: () => window.location.assign(brandLink.href)
+  }
+};
+
 let questionIndex = 0;
-let selectedOptions = Array(questions.length).fill(null);
-let dogIndex = 0;
-let adoptedDog = dogs[0];
-let dogName = '';
-const bathState = {
-  tool: null,
-  pointerId: null,
-  lastEffectAt: 0
-};
+let answers = {};
+let rankedRecommendations = [];
+let recommendationIndex = 0;
+let recommendedBreed;
+let dogCondition;
+let dogSession;
+let dogConditionUpdatedAt;
+let dogConditionTimer;
+let roomBallHintDismissed = false;
+let dogSteps;
 
-function showScreen(name) {
-  screens.forEach((screen) => {
-    const active = screen.dataset.screen === name;
-    screen.hidden = !active;
-    screen.classList.toggle('is-active', active);
-  });
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+byId('quiz-progress').max = questions.length;
+
+function showScreen(name, heading) {
+  const enteringHome = name === 'home' && screens.home.hidden;
+  for (const [screenName, screen] of Object.entries(screens)) {
+    screen.hidden = screenName !== name;
+  }
+
+  window.scrollTo(0, 0);
+  heading.focus({ preventScroll: true });
+  if (enteringHome) {
+    roomBallHintDismissed = false;
+    renderActivityAvailability();
+  }
+  if (name === 'home') showDogTreatmentNotice();
 }
 
 function renderQuestion() {
   const question = questions[questionIndex];
-  document.getElementById('quiz-title').textContent = question.title;
-  document.getElementById('step-count').textContent = `${questionIndex + 1} / ${questions.length}`;
-  document.getElementById('progress-fill').style.width = `${((questionIndex + 1) / questions.length) * 100}%`;
-  const list = document.getElementById('option-list');
-  list.replaceChildren();
-  question.options.forEach((option, optionIndex) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = `option-button${selectedOptions[questionIndex] === optionIndex ? ' is-selected' : ''}`;
-    button.setAttribute('aria-pressed', selectedOptions[questionIndex] === optionIndex ? 'true' : 'false');
-    button.innerHTML = `<span class="option-mark" aria-hidden="true">${option.icon}</span><span class="option-label"></span><span class="option-check" aria-hidden="true">✓</span>`;
-    button.querySelector('.option-label').textContent = option.label;
-    button.addEventListener('click', () => {
-      selectedOptions[questionIndex] = optionIndex;
-      renderQuestion();
-    });
-    list.append(button);
-  });
-  document.getElementById('quiz-back').style.visibility = questionIndex === 0 ? 'hidden' : 'visible';
-  const next = document.getElementById('quiz-next');
-  next.disabled = selectedOptions[questionIndex] === null;
-  next.innerHTML = questionIndex === questions.length - 1 ? '강아지 만나기 <span aria-hidden="true">→</span>' : '다음 질문 <span aria-hidden="true">→</span>';
+  const step = questionIndex + 1;
+  const savedAnswer = answers[question.id];
+
+  byId('quiz-topic').textContent = question.topic;
+  byId('step-count').textContent = `${step} / ${questions.length}`;
+  byId('quiz-progress').value = step;
+  byId('quiz-progress').setAttribute('aria-valuetext', `총 ${questions.length}문항 중 ${step}번째 문항`);
+  quizTitle.textContent = question.title;
+
+  optionList.replaceChildren();
+  for (const option of question.options) {
+    const optionNode = optionTemplate.content.cloneNode(true);
+    const input = optionNode.querySelector('input');
+
+    input.value = String(option.value);
+    input.checked = savedAnswer === option.value;
+    optionNode.querySelector('.option-label').textContent = option.label;
+    optionList.append(optionNode);
+  }
+
+  nextButton.disabled = savedAnswer === undefined;
+  byId('next-label').textContent = step === questions.length ? '추천 결과 보기' : '다음 질문';
+  showScreen('quiz', quizTitle);
 }
 
-function showCandidate() {
-  const dog = dogs[dogIndex];
-  adoptedDog = dog;
-  const image = document.getElementById('candidate-image');
-  const fallback = document.getElementById('candidate-fallback');
-  image.src = dog.image;
-  image.alt = dog.name;
-  fallback.style.display = 'none';
-  image.onerror = () => { image.style.display = 'none'; fallback.style.display = 'block'; };
-  image.onload = () => { image.style.display = 'block'; fallback.style.display = 'none'; };
-  document.getElementById('candidate-name').textContent = dog.name;
-  document.getElementById('candidate-description').textContent = dog.description;
-  document.getElementById('candidate-tag').textContent = dogIndex === 0 ? '취향에 맞는 친구를 찾아봤어요' : '다른 매력을 가진 친구예요';
-  showScreen('candidate');
+function startQuiz() {
+  questionIndex = 0;
+  answers = {};
+  recommendedBreed = undefined;
+  clearInterval(dogConditionTimer);
+  dogCondition = undefined;
+  dogSession = undefined;
+  renderQuestion();
 }
 
-function useDogImage(imageId, fallbackId, path, name) {
-  const image = document.getElementById(imageId);
-  const fallback = document.getElementById(fallbackId);
-  image.src = path;
-  image.alt = name;
-  image.style.display = 'block';
-  fallback.style.display = 'none';
-  image.onerror = () => { image.style.display = 'none'; fallback.style.display = 'inline'; };
+function renderBreedPhoto(image, fallback, breed, alt = `${breed.name} 사진`) {
+  const imagePath = `images/${breed.id}.jpg`;
+  if (image.getAttribute('src') === imagePath) return;
+
+  image.alt = alt;
+  image.style.objectPosition = breed.photoPosition;
+  fallback.hidden = true;
+  image.hidden = false;
+  image.onerror = () => {
+    image.hidden = true;
+    fallback.hidden = false;
+  };
+  image.src = imagePath;
 }
 
-function resetBath() {
-  document.getElementById('bath-bubbles').replaceChildren();
+function renderResult() {
+  const { breed, reasons, notes } = rankedRecommendations[recommendationIndex];
+  if (recommendedBreed !== breed) nameForm.reset();
+  recommendedBreed = breed;
+  const resultName = byId('result-name');
+  resultName.textContent = breed.name;
+  byId('breed-description').textContent = breed.description;
+  byId('breed-size').textContent = sizeLabels[breed.size];
+  byId('breed-temperament').textContent = temperamentLabels[breed.temperament];
+  byId('breed-activity').textContent = exerciseLabels[breed.exercise];
+  byId('breed-care').textContent = breed.care;
 
-  document.querySelectorAll('.bath-tool').forEach((tool) => {
-    tool.style.left = '';
-    tool.style.top = '';
-    tool.classList.remove('is-dragging');
-    tool.setAttribute('aria-pressed', 'false');
-  });
+  byId('match-detail').hidden = reasons.length === 0;
+  byId('match-reasons').textContent = reasons.join(', ');
 
-  bathState.tool = null;
-  bathState.pointerId = null;
+  const careNotes = byId('care-notes');
+  careNotes.replaceChildren();
+  for (const note of notes) {
+    const item = document.createElement('li');
+    item.textContent = note;
+    careNotes.append(item);
+  }
+  careNotes.hidden = notes.length === 0;
 
-    const image = document.getElementById('bath-dog-image');
-    const fallback = document.getElementById('bath-dog-fallback');
-
-    image.alt = `${dogName || adoptedDog.name} 목욕 중`;
-
-    image.onload = () => {
-    image.style.display = 'block';
-    fallback.style.display = 'none';
-    };
-
-    image.onerror = () => {
-    image.style.display = 'none';
-    fallback.style.display = 'block';
-    };
-
-    image.src = adoptedDog.image;
-    document.getElementById('bath-status').textContent =
-    '도구를 누른 채 강아지 위로 움직여주세요';
+  renderBreedPhoto(byId('result-image'), byId('photo-error'), breed);
+  showScreen('result', resultName);
 }
 
-function startBathTool(event) {
-  const tool = event.target.closest('[data-bath-tool]');
-  if (!tool) return;
-
-  event.preventDefault();
-
-  bathState.tool = tool;
-  bathState.pointerId = event.pointerId;
-  bathState.lastEffectAt = 0;
-
-  tool.classList.add('is-dragging');
-  tool.setAttribute('aria-pressed', 'true');
-  tool.setPointerCapture(event.pointerId);
-
-  document.getElementById('bath-status').textContent =
-    tool.dataset.bathTool === 'soap'
-      ? '비누를 강아지 위로 문질러 거품을 내주세요'
-      : '샤워기를 강아지 위로 움직여 거품을 씻어주세요';
+function renderNaming() {
+  dogNameInput.setCustomValidity('');
+  renderBreedPhoto(byId('naming-image'), byId('naming-photo-error'), recommendedBreed);
+  showScreen('naming', byId('naming-title'));
 }
 
-function moveBathTool(event) {
-  const tool = bathState.tool;
-  if (!tool || event.pointerId !== bathState.pointerId) return;
+function renderDogCondition() {
+  for (const [key, value] of Object.entries(dogCondition)) {
+    byId(`${key}-meter`).value = value;
+    byId(`${key}-value`).textContent = `${value}%`;
+  }
+  renderRoomDogPosture();
+  renderActivityAvailability();
+}
 
-  const scene = document.getElementById('bath-scene');
-  const bounds = scene.getBoundingClientRect();
+function isDogHungry(fullness) {
+  return fullness === 0;
+}
 
-  const x = Math.max(
-    tool.offsetWidth / 2,
-    Math.min(bounds.width - tool.offsetWidth / 2, event.clientX - bounds.left)
-  );
-  const y = Math.max(
-    tool.offsetHeight / 2,
-    Math.min(bounds.height - tool.offsetHeight / 2, event.clientY - bounds.top)
-  );
+function isDogHungryOrSick({ fullness, cleanliness }) {
+  return isDogHungry(fullness) || cleanliness === 0;
+}
 
-  tool.style.left = `${x}px`;
-  tool.style.top = `${y}px`;
+function shouldDogLieDown(condition = dogCondition) {
+  return isDogHungryOrSick(condition) || condition.mood === 0;
+}
 
-  const dog = document.getElementById('bath-dog-hitbox').getBoundingClientRect();
-  const pointerIsOverDog =
-    event.clientX >= dog.left &&
-    event.clientX <= dog.right &&
-    event.clientY >= dog.top &&
-    event.clientY <= dog.bottom;
+function renderRoomDogPosture() {
+  const resting = shouldDogLieDown() && roomDogRestingAtlas.complete && roomDogRestingAtlas.naturalWidth > 0;
+  if (resting && !homeRoom.hasAttribute('data-resting')) {
+    dogSteps?.cancel();
+    dogSteps = undefined;
+  }
 
-  if (!pointerIsOverDog) return;
+  homeRoom.toggleAttribute('data-resting', resting);
+  let description = '거실에 있는';
+  if (resting) {
+    if (dogCondition.cleanliness === 0) description = '아파서 엎드려 있는';
+    else if (isDogHungry(dogCondition.fullness)) description = '배가 고파 엎드려 있는';
+    else description = '기분이 좋지 않아 엎드려 있는';
+  }
+  const label = `${description} ${dogSession.name}`;
+  if (roomDog.getAttribute('aria-label') !== label) roomDog.setAttribute('aria-label', label);
+}
 
-  // 포인터가 자주 발생해도 거품은 조금씩만 추가하거나 지워지게 제한
-  const now = performance.now();
-  if (now - bathState.lastEffectAt < 130) return;
-  bathState.lastEffectAt = now;
+function renderActivityAvailability() {
+  for (const button of homeActivityButtons) {
+    const restriction = getDogActivityRestriction(button.dataset.activity);
+    const notice = button.querySelector('.activity-restriction');
+    button.setAttribute('aria-disabled', String(Boolean(restriction)));
+    notice.textContent = restriction;
+    notice.hidden = !restriction;
+  }
 
-  const sceneX = event.clientX - bounds.left;
-  const sceneY = event.clientY - bounds.top;
+  roomBall.hidden = !dogSession.hasBall;
+  roomBallHint.hidden = roomBallHintDismissed;
+}
 
-    const dogX = event.clientX - dog.left;
-    const dogY = event.clientY - dog.top;
+function formatDogMoney(value) {
+  return `${dogMoneyFormat.format(value)}원`;
+}
 
-    if (tool.dataset.bathTool === 'soap') {
-    addBathBubble(dogX, dogY);
-    } else {
-    removeBathBubble();
+function getDogTotalSpending(session) {
+  const treatmentSpending = session.treatmentCount * dogTreatmentCost;
+  return Object.values(session.activitySpending).reduce((total, amount) => total + amount, treatmentSpending);
+}
+
+function renderHomeSpending() {
+  byId('home-budget').textContent = formatDogMoney(getDogTotalSpending(dogSession));
+}
+
+function showDogTreatmentNotice() {
+  if (screens.home.hidden || !dogSession?.pendingTreatmentNotice || dogTreatmentDialog.open || homeConfirmDialog.open) return;
+
+  byId('dog-treatment-amount').textContent = formatDogMoney(dogTreatmentCost);
+  dogTreatmentDialog.showModal();
+  dogSession.pendingTreatmentNotice = false;
+  playDogSound('notice');
+}
+
+function chargeDogTreatment(previousCleanliness) {
+  if (previousCleanliness === 0 || dogCondition.cleanliness !== 0) return;
+
+  dogSession.treatmentCount += 1;
+  dogSession.pendingTreatmentNotice = true;
+  renderHomeSpending();
+  showDogTreatmentNotice();
+}
+
+function getDogActivityRestriction(activity) {
+  return dogActivities[activity].restriction?.(dogCondition) ?? '';
+}
+
+function recordDogMood(time, value) {
+  const previous = dogSession.moodHistory.at(-1);
+  if (previous.value === value) return;
+  dogSession.moodHistory.push({ at: Math.max(previous.at, time), value });
+}
+
+function recordDogHunger(previousFullness) {
+  if (!isDogHungry(previousFullness) && isDogHungry(dogCondition.fullness)) {
+    dogSession.hungerCount += 1;
+  }
+}
+
+function lowerMoodOnLyingDown(wasLyingDown) {
+  if (!wasLyingDown && shouldDogLieDown()) {
+    dogCondition.mood = Math.max(0, dogCondition.mood - 50);
+  }
+}
+
+function advanceDogCondition() {
+  if (!dogSession || dogSession.endedAt !== null) return;
+
+  const now = Date.now();
+  if (now < dogConditionUpdatedAt) dogConditionUpdatedAt = now;
+  const steps = Math.floor((now - dogConditionUpdatedAt) / dogConditionStepMs);
+  if (steps === 0) return;
+
+  const decay = Object.entries(dogSession.conditionDecay);
+  const { fullness: previousFullness, cleanliness: previousCleanliness } = dogCondition;
+  for (let step = 1; step <= steps && decay.some(([key, amount]) => amount > 0 && dogCondition[key] > 0); step += 1) {
+    const wasLyingDown = shouldDogLieDown();
+    for (const [key, amount] of decay) {
+      dogCondition[key] = Math.max(0, dogCondition[key] - amount);
     }
+    lowerMoodOnLyingDown(wasLyingDown);
+    recordDogMood(dogConditionUpdatedAt + step * dogConditionStepMs, dogCondition.mood);
+  }
+  dogConditionUpdatedAt += steps * dogConditionStepMs;
+
+  recordDogHunger(previousFullness);
+  chargeDogTreatment(previousCleanliness);
+  renderDogCondition();
 }
 
-function endBathTool(event) {
-  const tool = bathState.tool;
-  if (!tool) return;
-
-  if (
-    event.pointerId !== undefined &&
-    event.pointerId !== bathState.pointerId
-  ) return;
-
-  if (tool.hasPointerCapture(bathState.pointerId)) {
-    tool.releasePointerCapture(bathState.pointerId);
-  }
-
-  // 인라인 좌표를 지우면 CSS에 지정한 원래 자리로 돌아감
-  tool.style.left = '';
-  tool.style.top = '';
-  tool.classList.remove('is-dragging');
-  tool.setAttribute('aria-pressed', 'false');
-
-  bathState.tool = null;
-  bathState.pointerId = null;
-
-  document.getElementById('bath-status').textContent =
-    '도구를 누른 채 강아지 위로 움직여주세요';
+function canStartDogActivity(activity) {
+  if (!dogSession || dogSession.endedAt !== null) return false;
+  advanceDogCondition();
+  return !dogTreatmentDialog.open && !getDogActivityRestriction(activity);
 }
 
-function addBathBubble(x, y) {
-  const bubbles = document.getElementById('bath-bubbles');
+function buyDogSupply(activity) {
+  const purchase = dogActivities[activity].purchase;
+  if (!dogSession || dogSession.endedAt !== null || !purchase) return false;
 
-  // 거품이 너무 많이 쌓이지 않도록 제한
-  if (bubbles.childElementCount >= 36) return;
-
-  const bubble = document.createElement('span');
-  bubble.className = 'soap-bubble';
-  bubble.style.left = `${x + (Math.random() * 34 - 17)}px`;
-  bubble.style.top = `${y + (Math.random() * 34 - 17)}px`;
-  bubbles.append(bubble);
+  dogSession.activitySpending[activity] += purchase.cost;
+  if (activity in dogSession.supplyStock) dogSession.supplyStock[activity] += 1;
+  renderHomeSpending();
+  playDogSound('purchase');
+  return true;
 }
 
-function removeBathBubble() {
-  const bubbles = document.getElementById('bath-bubbles');
-  if (bubbles.firstElementChild) {
-    bubbles.firstElementChild.remove();
-  }
+function useDogSupply(activity) {
+  if (!dogSession || dogSession.endedAt !== null || !dogSession.supplyStock[activity]) return false;
+
+  dogSession.supplyStock[activity] -= 1;
+  return true;
 }
 
-document.getElementById('bath-scene')
-  .addEventListener('pointerdown', startBathTool);
+function applyDogActivity(activity, suppliesUsed = 0) {
+  if (!dogSession || dogSession.endedAt !== null) return;
 
-document.addEventListener('pointermove', moveBathTool);
-document.addEventListener('pointerup', endBathTool);
-document.addEventListener('pointercancel', endBathTool);
+  advanceDogCondition();
+  dogSession.activityCounts[activity] += 1;
 
-document.addEventListener('click', (event) => {
-  const actionTarget = event.target.closest('[data-action], [data-activity]');
-  if (!actionTarget) return;
-  const { action, activity } = actionTarget.dataset;
-  if (action === 'start') showScreen('intro');
-  if (action === 'begin-quiz') { questionIndex = 0; selectedOptions = Array(questions.length).fill(null); renderQuestion(); showScreen('quiz'); }
-  if (action === 'next-question') {
-    if (selectedOptions[questionIndex] === null) return;
-    if (questionIndex < questions.length - 1) { questionIndex += 1; renderQuestion(); }
-    else { dogIndex = 0; showCandidate(); }
+  const rules = dogActivities[activity];
+  const previousCondition = { ...dogCondition };
+  const effects = rules.effects(dogSession.breed, previousCondition);
+  const bonus = suppliesUsed ? rules.purchase.effects : {};
+  for (const [key, previous] of Object.entries(previousCondition)) {
+    const change = (effects[key] ?? 0) + (bonus[key] ?? 0) * suppliesUsed;
+    dogCondition[key] = Math.min(100, Math.max(0, previous + change));
   }
-  if (action === 'prev-question' && questionIndex > 0) { questionIndex -= 1; renderQuestion(); }
-  if (action === 'other-dog') { dogIndex = (dogIndex + 1) % dogs.length; showCandidate(); }
-  if (action === 'adopt') { document.getElementById('dog-name-input').value = ''; showScreen('naming'); document.getElementById('dog-name-input').focus(); }
-  if (action === 'home') showScreen('home');
-  if (action === 'restart') { dogName = ''; dogIndex = 0; questionIndex = 0; selectedOptions = Array(questions.length).fill(null); showScreen('welcome'); }
-  if (activity) {
-    if (activity === 'bath') {
-        resetBath();
-        showScreen('bath');
-        return;
-    }
-    const [icon, title, description] = activities[activity];
-    document.getElementById('placeholder-icon').textContent = icon;
-    document.getElementById('placeholder-title').textContent = title;
-    document.getElementById('placeholder-description').textContent = description;
-    showScreen('placeholder');
-  }
+
+  lowerMoodOnLyingDown(shouldDogLieDown(previousCondition));
+  recordDogMood(Date.now(), dogCondition.mood);
+  recordDogHunger(previousCondition.fullness);
+  chargeDogTreatment(previousCondition.cleanliness);
+  renderDogCondition();
+  const changes = Object.entries(dogCondition)
+    .filter(([key, value]) => value !== previousCondition[key])
+    .map(([key, value]) => `${byId(`${key}-label`).textContent} ${value}%`);
+  conditionUpdate.textContent = changes.length ? changes.join(', ') : '현재 상태가 유지됐어요.';
+}
+
+function renderHome(dogName) {
+  const homeTitle = byId('home-title');
+  homeTitle.textContent = dogName;
+  renderBreedPhoto(byId('home-avatar-image'), byId('home-avatar-fallback'), recommendedBreed, '');
+  dogSteps?.cancel();
+  dogSteps = undefined;
+  clearInterval(dogConditionTimer);
+  dogCondition = { ...initialDogCondition };
+  dogConditionUpdatedAt = Date.now();
+  const activityTotals = Object.fromEntries(Object.keys(dogActivities).map((activity) => [activity, 0]));
+  const { mealPacks, fullnessDecay } = dogCareBySize[recommendedBreed.size];
+  dogSession = {
+    name: dogName,
+    breed: recommendedBreed,
+    mealPacks,
+    conditionDecay: {
+      fullness: fullnessDecay,
+      cleanliness: 2 + recommendedBreed.grooming,
+      mood: recommendedBreed.exercise === 2 ? 7 : 4
+    },
+    startedAt: dogConditionUpdatedAt,
+    endedAt: null,
+    hungerCount: 0,
+    treatmentCount: 0,
+    hasBall: false,
+    pendingTreatmentNotice: false,
+    supplyStock: { ...initialDogSupplyStock },
+    activityCounts: { ...activityTotals },
+    activitySpending: activityTotals,
+    moodHistory: [{ at: dogConditionUpdatedAt, value: dogCondition.mood }]
+  };
+  dogConditionTimer = setInterval(advanceDogCondition, 1000);
+  renderHomeSpending();
+  renderDogCondition();
+  conditionUpdate.textContent = '';
+  homeRoom.dataset.breed = recommendedBreed.id;
+  homeRoom.dataset.ballSide = 'right';
+  roomDog.dataset.side = 'right';
+  showScreen('home', homeTitle);
+}
+
+function finishDogSession() {
+  if (!dogSession || dogSession.endedAt !== null) return;
+
+  advanceDogCondition();
+  if (dogTreatmentDialog.open) return;
+  dogSession.endedAt = Math.max(Date.now(), dogSession.moodHistory.at(-1).at);
+  clearInterval(dogConditionTimer);
+  dogSteps?.cancel();
+  renderSessionSummary(dogSession);
+  showScreen('summary', byId('summary-title'));
+  drawSessionMoodChart();
+  playDogSound('finish');
+}
+
+function confirmHomeAction(action) {
+  if (homeConfirmDialog.open || dogTreatmentDialog.open) return;
+
+  const { title, description, buttonLabel } = homeActions[action];
+  byId('home-confirm-title').textContent = title;
+  byId('home-confirm-description').textContent = description;
+  homeConfirmButton.textContent = buttonLabel;
+  homeConfirmButton.value = action;
+  homeConfirmDialog.showModal();
+}
+
+function rollRoomBall() {
+  if (!dogSession?.hasBall || !canStartDogActivity('play')) return;
+
+  roomBallHintDismissed = true;
+  applyDogActivity('play');
+  homeRoom.dataset.ballSide = homeRoom.dataset.ballSide === 'right' ? 'left' : 'right';
+  playDogSound('ball');
+  dogSteps?.cancel();
+  dogSteps = undefined;
+  if (shouldDogLieDown()) return;
+  roomDog.dataset.side = homeRoom.dataset.ballSide;
+  if (roomDog.hidden || reducedMotion.matches) return;
+
+  dogSteps = roomDogArt.animate(
+    [
+      { transform: 'translateY(0)' },
+      { transform: 'translateY(-3%) rotate(-1.5deg)' },
+      { transform: 'translateY(0)' }
+    ],
+    { duration: 320, iterations: 4, delay: 140, easing: 'ease-in-out' }
+  );
+}
+
+optionList.addEventListener('change', (event) => {
+  const question = questions[questionIndex];
+  const option = question.options.find(({ value }) => String(value) === event.target.value);
+  answers[question.id] = option.value;
+  nextButton.disabled = false;
+  playDogSound('select');
 });
 
-document.getElementById('name-form').addEventListener('submit', (event) => {
+quizForm.addEventListener('submit', (event) => {
   event.preventDefault();
-  const input = document.getElementById('dog-name-input');
-  const name = input.value.trim();
-  if (!name) { input.focus(); return; }
-  dogName = name;
-  document.getElementById('home-title').textContent = `${dogName}와 함께, 좋은 하루!`;
-  document.getElementById('home-dog-name').textContent = dogName;
-  useDogImage('home-image', 'home-fallback', adoptedDog.image, adoptedDog.name);
-  showScreen('home');
+  const question = questions[questionIndex];
+  if (answers[question.id] === undefined) return;
+
+  if (questionIndex === questions.length - 1) {
+    rankedRecommendations = rankBreeds(answers);
+    recommendationIndex = 0;
+    renderResult();
+    return;
+  }
+
+  questionIndex += 1;
+  renderQuestion();
+});
+
+byId('previous').addEventListener('click', () => {
+  if (questionIndex === 0) {
+    showScreen('welcome', byId('welcome-title'));
+    return;
+  }
+
+  questionIndex -= 1;
+  renderQuestion();
+});
+
+byId('start').addEventListener('click', () => {
+  startQuiz();
+  playDogSound('select');
+});
+byId('change-dog').addEventListener('click', () => {
+  recommendationIndex = (recommendationIndex + 1) % rankedRecommendations.length;
+  renderResult();
+});
+byId('choose-dog').addEventListener('click', renderNaming);
+byId('back-to-result').addEventListener('click', renderResult);
+dogNameInput.addEventListener('input', () => dogNameInput.setCustomValidity(''));
+nameForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const dogName = dogNameInput.value.trim();
+  if (!dogName) {
+    dogNameInput.setCustomValidity('강아지 이름을 입력해 주세요.');
+    dogNameInput.reportValidity();
+    return;
+  }
+
+  dogNameInput.value = dogName;
+  renderHome(dogName);
+});
+roomBall.addEventListener('click', rollRoomBall);
+byId('end-session').addEventListener('click', () => confirmHomeAction('finish'));
+brandLink.addEventListener('click', (event) => {
+  if (screens.home.hidden || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+  event.preventDefault();
+  confirmHomeAction('restart');
+});
+homeConfirmDialog.addEventListener('submit', (event) => {
+  const action = homeActions[event.submitter?.value];
+  if (!action) return;
+
+  event.preventDefault();
+  homeConfirmDialog.close();
+  action.run();
+});
+homeConfirmDialog.addEventListener('close', showDogTreatmentNotice);
+document.addEventListener('visibilitychange', advanceDogCondition);
+roomDogAtlas.addEventListener('error', () => {
+  roomDog.hidden = true;
+  byId('room-dog-error').hidden = false;
+});
+roomDogRestingAtlas.addEventListener('load', () => {
+  if (dogSession) renderRoomDogPosture();
+});
+byId('edit-answers').addEventListener('click', () => {
+  questionIndex = 0;
+  renderQuestion();
 });
