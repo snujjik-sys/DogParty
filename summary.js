@@ -30,7 +30,8 @@ function renderSessionSummary(session) {
   const activityRows = byId('summary-activity-rows');
   activityRows.replaceChildren();
   for (const [activity, rule] of Object.entries(dogActivities)) {
-    appendSummarySpendingRow(activityRows, rule.label, session.activityCounts[activity], session.activitySpending[activity]);
+    const count = rule.purchase ? (session.purchaseCounts[activity] ?? 0) : session.activityCounts[activity];
+    appendSummarySpendingRow(activityRows, rule.label, count, session.activitySpending[activity]);
   }
   if (session.treatmentCount > 0) {
     appendSummarySpendingRow(activityRows, '치료비', session.treatmentCount, session.treatmentCount * dogTreatmentCost);

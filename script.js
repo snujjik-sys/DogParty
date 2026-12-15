@@ -340,6 +340,7 @@ function buyDogSupply(activity) {
   const purchase = dogActivities[activity].purchase;
   if (!dogSession || dogSession.endedAt !== null || !purchase) return false;
 
+  dogSession.purchaseCounts[activity] = (dogSession.purchaseCounts[activity] ?? 0) + 1;
   dogSession.activitySpending[activity] += purchase.cost;
   if (activity in dogSession.supplyStock) dogSession.supplyStock[activity] += 1;
   renderHomeSpending();
@@ -408,6 +409,7 @@ function renderHome(dogName) {
     pendingTreatmentNotice: false,
     supplyStock: { ...initialDogSupplyStock },
     activityCounts: { ...activityTotals },
+    purchaseCounts: {},
     activitySpending: activityTotals,
     moodHistory: [{ at: dogConditionUpdatedAt, value: dogCondition.mood }]
   };
